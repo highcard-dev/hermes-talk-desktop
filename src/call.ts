@@ -1,0 +1,251 @@
+import { invoke } from "@tauri-apps/api/core";
+export interface Config {
+  host: string;
+  identity: string;
+  port: number;
+  mic: string;
+  phrases: string;
+  sensitivity: number;
+  sound: boolean;
+  timeout: number;
+  autostart: boolean;
+}
+export function request<T>(
+  route: string,
+  body: object = {},
+  config?: Config,
+  secret?: string,
+) {
+  return invoke<T>("request", { route, body, config, secret });
+}
+export function tone(up: boolean) {
+  try {
+    const context = new AudioContext(),
+      osc = context.createOscillator(),
+      gain = context.createGain();
+    osc.connect(gain);
+    gain.connect(context.destination);
+    osc.frequency.value = up ? 620 : 490;
+    osc.frequency.setValueAtTime(up ? 890 : 310, context.currentTime + 0.09);
+    gain.gain.value = 0.065;
+    gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.26);
+    osc.onended = () => void context.close();
+    void context.resume();
+    osc.start();
+    osc.stop(context.currentTime + 0.27);
+  } catch {
+    /* A missing output device shouldn't strand the session. */
+  }
+}
+export class Call {
+  private peer?: RTCPeerConnection;
+  private media?: MediaStream;
+  private speaker = new Audio();
+  private wire?: RTCDataChannel;
+  private controller = new AbortController();
+  private last = Date.now();
+  private speaking = false;
+  private responding = false;
+  private playing = false;
+  private pending = 0;
+  private seen = new Set<string>();
+  private timer = 0;
+  ready = false;
+  muted = false;
+  constructor(
+    private cfg: Config,
+    private change: () => void,
+    private end: (error?: string) => void,
+  ) {}
+  private get closed() {
+    return this.controller.signal.aborted;
+  }
+  private send(event: object) {
+    if (!this.closed && this.wire?.readyState === "open")
+      this.wire.send(JSON.stringify(event));
+  }
+  private async tool(item: {
+    call_id: string;
+    name: string;
+    arguments: string;
+  }) {
+    if (this.closed || this.seen.has(item.call_id)) return;
+    this.seen.add(item.call_id);
+    this.pending++;
+    let output = "Tool unavailable";
+    try {
+      const reply = await request<{ output: string }>("tool", {
+        name: item.name,
+        arguments: JSON.parse(item.arguments),
+      });
+      output = String(reply.output ?? "No output");
+    } catch {
+      /* Never send local exceptions or secrets to the provider. */
+    }
+    if (this.closed) return;
+    this.send({
+      type: "conversation.item.create",
+      item: { type: "function_call_output", call_id: item.call_id, output },
+    });
+    this.last = Date.now();
+    if (--this.pending === 0) this.send({ type: "response.create" });
+  }
+  private event(raw: string) {
+    if (this.closed) return;
+    const e = JSON.parse(raw);
+    switch (e.type) {
+      case "input_audio_buffer.speech_started":
+        this.speaking = true;
+        break;
+      case "input_audio_buffer.speech_stopped":
+        this.speaking = false;
+        break;
+      case "output_audio_buffer.started":
+        this.playing = true;
+        break;
+      case "output_audio_buffer.stopped":
+      case "output_audio_buffer.cleared":
+        this.playing = false;
+        break;
+      case "response.created":
+        this.responding = true;
+        break;
+      case "response.done":
+        this.responding = false;
+        if (e.response.status === "failed") {
+          this.end("Voice provider error");
+          return;
+        }
+        if (e.response.status === "completed") {
+          for (const item of e.response.output ?? [])
+            if (item.type === "function_call") void this.tool(item);
+        }
+        break;
+      case "error":
+        this.end("Realtime session error");
+        return;
+      default:
+        return; // Never collect caption or transcript events.
+    }
+    this.last = Date.now();
+  }
+  async start() {
+    this.timer = window.setInterval(() => {
+      const elapsed = Date.now() - this.last;
+      if (!this.ready) {
+        if (elapsed > 90000) this.end("Connection timed out");
+        return;
+      }
+      if (
+        !this.speaking &&
+        !this.responding &&
+        !this.playing &&
+        !this.pending &&
+        elapsed > this.cfg.timeout * 1000
+      )
+        this.end();
+      else if (elapsed > 600000) this.end("Call timed out");
+    }, 500);
+    const session = await request<{
+      voiceMode: string;
+      offerUrl: string;
+      clientSecret: string;
+    }>("session");
+    if (this.closed) return;
+    if (
+      session.voiceMode !== "native" ||
+      session.offerUrl !== "https://api.openai.com/v1/realtime/calls" ||
+      !session.clientSecret
+    )
+      throw Error("Select native OpenAI Realtime in Hermes Talk");
+    const peer = (this.peer = new RTCPeerConnection());
+    this.speaker.autoplay = true;
+    peer.ontrack = ({ track }) => {
+      this.speaker.srcObject = new MediaStream([track]);
+      void this.speaker.play().catch(() => {
+        if (!this.closed) this.end("Speaker playback blocked");
+      });
+    };
+    peer.onconnectionstatechange = () => {
+      if (
+        !this.closed &&
+        ["closed", "failed", "disconnected"].includes(peer.connectionState)
+      )
+        this.end("Connection lost");
+    };
+    const audio: MediaTrackConstraints = {
+      echoCancellation: true,
+      noiseSuppression: true,
+    };
+    if (!navigator.mediaDevices?.getUserMedia)
+      throw Error("Webview microphone unavailable");
+    if (this.cfg.mic) {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const mic = devices.find(
+        (d) => d.kind === "audioinput" && d.label === this.cfg.mic,
+      );
+      if (!mic)
+        throw Error("Select system default or check microphone permission");
+      audio.deviceId = { exact: mic.deviceId };
+    }
+    if (this.closed) return;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio });
+    if (this.closed) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    this.media = stream;
+    for (const track of stream.getAudioTracks()) {
+      track.enabled = false;
+      track.onended = () => {
+        if (!this.closed) this.end("Microphone disconnected");
+      };
+      peer.addTrack(track, stream);
+    }
+    const wire = (this.wire = peer.createDataChannel("oai-events"));
+    wire.onmessage = (e) => this.event(e.data);
+    wire.onclose = () => {
+      if (!this.closed) this.end("Call closed");
+    };
+    wire.onopen = () => {
+      if (this.closed) return;
+      this.ready = true;
+      this.last = Date.now();
+      if (this.cfg.sound) tone(true);
+      this.mute(this.muted);
+    };
+    const offer = await peer.createOffer();
+    await peer.setLocalDescription(offer);
+    const response = await fetch(session.offerUrl, {
+      method: "POST",
+      redirect: "error",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/sdp",
+        Authorization: "Bearer " + session.clientSecret,
+      },
+      body: offer.sdp,
+      signal: this.controller.signal,
+    });
+    if (!response.ok) throw Error("Voice provider refused call");
+    await peer.setRemoteDescription({
+      type: "answer",
+      sdp: await response.text(),
+    });
+  }
+  mute(value: boolean) {
+    this.muted = value;
+    this.media?.getTracks().forEach((t) => (t.enabled = this.ready && !value));
+    this.change();
+  }
+  stop() {
+    this.controller.abort();
+    clearInterval(this.timer);
+    this.media?.getTracks().forEach((t) => t.stop());
+    this.wire?.close();
+    this.peer?.close();
+    this.speaker.pause();
+    this.speaker.srcObject = null;
+    if (this.cfg.sound && this.ready) tone(false);
+  }
+}

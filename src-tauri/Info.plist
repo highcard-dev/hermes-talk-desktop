@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>NSMicrophoneUsageDescription</key><string>Detect wake phrases locally and talk to Hermes after activation.</string>
+<key>LSUIElement</key><true/>
+</dict></plist>

@@ -1,0 +1,157 @@
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fff, #17212d);
+  --ink: light-dark(#182436, #e6eef7);
+  --muted: light-dark(#526374, #abbccd);
+  --line: light-dark(#dce3e9, #364452);
+  --accent: light-dark(#00796a, #64e3cd);
+  font:
+    14px -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+}
+header,
+footer,
+nav,
+.row,
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+header {
+  padding: 21px 24px 16px;
+}
+header div:first-of-type,
+footer span {
+  flex: 1;
+}
+h1 {
+  font-size: 18px;
+  margin: 0 0 3px;
+  letter-spacing: -0.4px;
+}
+h2 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+p,
+small,
+#state,
+#notice {
+  color: var(--muted);
+  line-height: 1.45;
+  font-size: 13px;
+  font-weight: 400;
+}
+small {
+  float: right;
+}
+p {
+  margin: 0 0 16px;
+}
+form {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 82px);
+}
+main {
+  padding: 20px 24px;
+  flex: 1;
+}
+nav {
+  border-bottom: 1px solid var(--line);
+  padding: 0 24px;
+  gap: 22px;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+  outline-color: var(--accent);
+}
+button {
+  cursor: pointer;
+  font-weight: 550;
+}
+button:hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+nav button {
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+}
+nav .selected {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+input,
+textarea,
+select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  font-weight: 400;
+  accent-color: var(--accent);
+}
+input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+label {
+  display: block;
+  font-weight: 550;
+  font-size: 13px;
+  margin: 0 0 14px;
+}
+textarea {
+  resize: vertical;
+  margin-bottom: 14px;
+  line-height: 1.4;
+}
+.row label:first-child {
+  flex: 1;
+}
+.row label:last-child {
+  width: 96px;
+}
+footer {
+  position: sticky;
+  bottom: 0;
+  padding: 16px 24px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+.primary,
+.primary:hover {
+  color: var(--paper);
+  background: var(--accent);
+}
+#notice {
+  overflow-wrap: anywhere;
+}

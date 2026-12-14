@@ -1,0 +1,61 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Hermes Talk Desktop",
+  "version": "0.1.0-alpha.1",
+  "identifier": "dev.highcard.hermes-talk-desktop",
+  "build": { "beforeBuildCommand": "npm run build", "frontendDist": "../dist" },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Hermes Talk Desktop",
+        "width": 460,
+        "height": 680,
+        "resizable": true,
+        "visible": false,
+        "skipTaskbar": true,
+        "backgroundThrottling": "disabled"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://api.openai.com; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; frame-src 'none'",
+      "capabilities": [
+        {
+          "identifier": "main",
+          "windows": ["main"],
+          "permissions": [
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
+            "core:window:allow-hide",
+            "core:window:allow-show"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "resources": ["resources/model/*"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "entitlements": "Entitlements.plist"
+    },
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERDM0UzOURFNTg0N0RCODUKUldTRjIwZFkzamsrM01hVFI5NVl1RVZ3YWJLdWZmeEtaNW9TR0tkeFFOaGdwQWtIRHdQRWhhNmkK",
+      "endpoints": [
+        "https://github.com/highcard-dev/hermes-talk-desktop/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

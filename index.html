@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Hermes Talk Desktop</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <img src="/src/icon.svg" width="44" alt="" />
+      <div>
+        <h1>Hermes Talk</h1>
+        <div id="state" role="status">Starting…</div>
+      </div>
+      <button id="call">Start call</button>
+    </header>
+    <form>
+      <nav>
+        <button type="button" class="selected" data-tab="connection">
+          Connection</button
+        ><button type="button" data-tab="audio">Listening</button
+        ><button type="button" data-tab="general">General</button>
+      </nav>
+      <main>
+        <section id="connection">
+          <h2>Connect to Hermes</h2>
+          <p>
+            Use a trusted SSH host or a local dashboard with Hermes Talk
+            enabled.
+          </p>
+          <label
+            >Connection<select id="type">
+              <option value="ssh">Remote · SSH</option>
+              <option value="local">Local · 127.0.0.1</option>
+            </select></label
+          >
+          <div class="row">
+            <label id="hostLabel"
+              >Host or SSH alias<input
+                id="host"
+                placeholder="user@host"
+                autocomplete="off"
+            /></label>
+            <label
+              >Port<input
+                type="number"
+                id="port"
+                min="1"
+                max="65535"
+                placeholder="Auto"
+            /></label>
+          </div>
+          <label id="identityLabel"
+            >Identity file <small>Optional</small
+            ><input id="identity" placeholder="Use SSH agent or default keys"
+          /></label>
+          <label id="sessionLabel" hidden
+            >Dashboard session token<input
+              id="session"
+              type="password"
+              autocomplete="off"
+              placeholder="Leave blank to reuse saved token"
+          /></label>
+          <label
+            >Talk token <small>Only if required</small
+            ><input
+              id="talk"
+              autocomplete="off"
+              type="password"
+              placeholder="Leave blank to reuse saved token"
+          /></label>
+          <button type="button" id="test">Test connection</button>
+        </section>
+        <section id="audio" hidden>
+          <h2>Wake phrases</h2>
+          <p>
+            Enter one English phrase per line. Lugh sounds like “Lou”. Wait for
+            the ready tone before speaking.
+          </p>
+          <textarea
+            aria-label="Wake phrases"
+            id="phrases"
+            rows="4"
+            spellcheck="false"
+          ></textarea>
+          <label
+            >Microphone<select id="mic">
+              <option value="">System default</option>
+            </select></label
+          >
+          <label
+            >Detection sensitivity<input
+              type="range"
+              min="0"
+              max="100"
+              id="sensitivity"
+          /></label>
+          <label
+            >End call after silence (seconds)<input
+              id="timeout"
+              type="number"
+              min="10"
+              max="600"
+              required
+          /></label>
+          <label class="check"
+            ><input type="checkbox" id="sound" />Play ready and disconnect
+            tones</label
+          >
+        </section>
+        <section id="general" hidden>
+          <h2>Background activity</h2>
+          <label class="check"
+            ><input type="checkbox" id="autostart" />Launch at login</label
+          >
+          <p>
+            Closing this window keeps Hermes Talk in your menu bar or system
+            tray. Use its menu to pause listening or quit.
+          </p>
+          <h2>Privacy</h2>
+          <p>
+            Wake detection runs locally. Ambient audio is never saved or sent.
+            Anyone nearby can activate a call.
+          </p>
+          <p>
+            During calls, audio goes to OpenAI Realtime. Hermes receives tool
+            requests. The app saves no transcripts. Provider and tool retention
+            policies apply.
+          </p>
+          <h2>Software updates</h2>
+          <p>Checks GitHub daily. You decide when to install.</p>
+          <button type="button" id="update">Check for updates</button>
+        </section>
+      </main>
+      <footer>
+        <span id="notice" role="status">Listening starts after you save.</span
+        ><button class="primary" id="save">Save settings</button>
+      </footer>
+    </form>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

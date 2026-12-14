@@ -1,0 +1,24 @@
+[package]
+name = "hermes-talk-desktop"
+version = "0.1.0-alpha.1"
+edition = "2021"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+serde = {version = "1", features = ["derive"]}
+serde_json = "1"
+sherpa-onnx = "=2.0.4"
+reqwest = {version = "0.12", default-features=false, features=["json","blocking"]}
+keyring = {version="3", features=["apple-native","windows-native"]}
+cpal = "0.15"
+[profile.release]
+strip = true
+lto = "thin"
+opt-level = "s"
