@@ -50,6 +50,24 @@ export class Call {
   private pending = 0;
   private seen = new Set<string>();
   private timer = 0;
+  stage = "Connecting to Hermes…";
+  private ctx?: AudioContext;
+  private destination?: MediaStreamAudioDestinationNode;
+  private next = 0;
+  feed(rate: number, samples: number[]) {
+    const ctx = this.ctx;
+    if (!ctx || !this.destination || !this.ready || this.muted || this.closed)
+      return;
+    if (this.next > ctx.currentTime + 0.25) return;
+    const buffer = ctx.createBuffer(1, samples.length, rate);
+    buffer.copyToChannel(Float32Array.from(samples), 0);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.destination);
+    if (this.next < ctx.currentTime) this.next = ctx.currentTime + 0.06;
+    source.start(this.next);
+    this.next += buffer.duration;
+  }
   ready = false;
   muted = false;
   constructor(
@@ -158,6 +176,7 @@ export class Call {
       !session.clientSecret
     )
       throw Error("Select native OpenAI Realtime in Hermes Talk");
+    this.stage = "Starting audio…";
     const peer = (this.peer = new RTCPeerConnection());
     this.speaker.autoplay = true;
     peer.ontrack = ({ track }) => {
@@ -173,27 +192,10 @@ export class Call {
       )
         this.end("Connection lost");
     };
-    const audio: MediaTrackConstraints = {
-      echoCancellation: true,
-      noiseSuppression: true,
-    };
-    if (!navigator.mediaDevices?.getUserMedia)
-      throw Error("Webview microphone unavailable");
-    if (this.cfg.mic) {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const mic = devices.find(
-        (d) => d.kind === "audioinput" && d.label === this.cfg.mic,
-      );
-      if (!mic)
-        throw Error("Select system default or check microphone permission");
-      audio.deviceId = { exact: mic.deviceId };
-    }
-    if (this.closed) return;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio });
-    if (this.closed) {
-      stream.getTracks().forEach((t) => t.stop());
-      return;
-    }
+    this.ctx = new AudioContext();
+    this.destination = this.ctx.createMediaStreamDestination();
+    void this.ctx.resume();
+    const stream = this.destination.stream;
     this.media = stream;
     for (const track of stream.getAudioTracks()) {
       track.enabled = false;
@@ -214,8 +216,10 @@ export class Call {
       if (this.cfg.sound) tone(true);
       this.mute(this.muted);
     };
+    this.stage = "Negotiating audio…";
     const offer = await peer.createOffer();
     await peer.setLocalDescription(offer);
+    this.stage = "Calling Realtime…";
     const response = await fetch(session.offerUrl, {
       method: "POST",
       redirect: "error",
@@ -228,18 +232,22 @@ export class Call {
       signal: this.controller.signal,
     });
     if (!response.ok) throw Error("Voice provider refused call");
+    this.stage = "Connecting WebRTC…";
     await peer.setRemoteDescription({
       type: "answer",
       sdp: await response.text(),
     });
+    this.stage = "Opening audio channel…";
   }
   mute(value: boolean) {
     this.muted = value;
+    if (this.ready) void invoke("arm", { enabled: !value, calling: true });
     this.media?.getTracks().forEach((t) => (t.enabled = this.ready && !value));
     this.change();
   }
   stop() {
     this.controller.abort();
+    void this.ctx?.close();
     clearInterval(this.timer);
     this.media?.getTracks().forEach((t) => t.stop());
     this.wire?.close();

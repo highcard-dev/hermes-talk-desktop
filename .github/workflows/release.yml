@@ -1,0 +1,91 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+            key: darwin-aarch64
+          - os: macos-15
+            target: x86_64-apple-darwin
+            key: darwin-x86_64
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            key: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          cache: npm
+      - run: |
+          test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+          rustup update stable --no-self-update
+          rustup target add ${{ matrix.target }}
+          npm ci
+          bash scripts/model.sh
+      - name: Build and sign updates
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -eu
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          bundles=nsis
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            bundles=app,dmg
+            if [[ -z "$APPLE_CERTIFICATE" ]]; then
+              unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+              export APPLE_SIGNING_IDENTITY=-
+            fi
+          fi
+          npx tauri build --ci --target ${{ matrix.target }} --bundles "$bundles"
+          node scripts/collect.mjs ${{ matrix.target }} ${{ matrix.key }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ${{ matrix.key }}
+          path: release/*
+          if-no-files-found: error
+  publish:
+    needs: [verify, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          path: release
+          merge-multiple: true
+      - run: |
+          node scripts/manifest.mjs
+          (cd release && sha256sum * > ../SHA256SUMS)
+          flags=()
+          [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Hermes Talk Desktop $GITHUB_REF_NAME" --notes-file docs/release.md "${flags[@]}" release/* SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -35,7 +35,7 @@ function render() {
           ? "Muted"
           : call.ready
             ? "In conversation"
-            : "Connecting…"
+            : call.stage
         : paused
           ? "Paused"
           : error ||
@@ -75,6 +75,7 @@ function end(reason = "") {
   const old = call;
   call = undefined;
   old?.stop();
+  void invoke("arm", { enabled: false });
   error = reason;
   if (reason) notice(reason);
   arm(reason ? 4000 : 750);
@@ -244,7 +245,12 @@ async function boot() {
       render();
     }
   });
+  await listen<[number, number[]]>("samples", (e) => call?.feed(...e.payload));
   await listen<string>("mic-error", (e) => {
+    if (call?.ready) {
+      end(e.payload);
+      return;
+    }
     if (!call) {
       error = e.payload;
       notice(error);

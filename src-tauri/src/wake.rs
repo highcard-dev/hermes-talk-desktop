@@ -72,7 +72,7 @@ pub fn detector(dir: &Path, phrases: &str, sensitivity: u8) -> Result<KeywordSpo
         phrases,
         &std::fs::read_to_string(dir.join("tokens.txt")).map_err(|_| "Missing wake model")?,
     )?);
-    cfg.keywords_threshold = 0.21 - 0.003 * f32::from(sensitivity.min(100));
+    cfg.keywords_threshold = 0.11 - 0.001 * f32::from(sensitivity.min(100));
     cfg.keywords_score = 3.0;
     KeywordSpotter::create(&cfg).ok_or("Wake model failed".into())
 }
@@ -120,10 +120,10 @@ impl Drop for Listener {
         }
     }
 }
-pub fn start(app: tauri::AppHandle, cfg: crate::Config) -> Listener {
+pub fn start(app: tauri::AppHandle, cfg: crate::Config, calling: bool) -> Listener {
     let (tx, rx) = mpsc::channel();
     let h = std::thread::spawn(move || {
-        if let Err(e) = listen(&app, cfg, rx) {
+        if let Err(e) = listen(&app, cfg, rx, calling) {
             let _ = app.emit("mic-error", e);
         }
     });
@@ -133,13 +133,14 @@ fn listen(
     app: &tauri::AppHandle,
     cfg: crate::Config,
     stop: mpsc::Receiver<()>,
+    calling: bool,
 ) -> Result<(), String> {
     let dir = app
         .path()
         .resource_dir()
         .map_err(|_| "Missing resources")?
         .join("resources/model");
-    let kws = detector(&dir, &cfg.phrases, cfg.sensitivity)?;
+
     let host = cpal::default_host();
     let dev = if cfg.mic.is_empty() {
         host.default_input_device()
@@ -161,6 +162,25 @@ fn listen(
         _ => Err("Unsupported microphone format".into()),
     }?;
     audio.play().map_err(|_| "Cannot start microphone")?;
+    if calling {
+        let mut batch = Vec::new();
+        while stop.try_recv().is_err() {
+            let frame = rx
+                .recv_timeout(Duration::from_secs(1))
+                .map_err(|_| "Microphone stopped")?;
+            if frame.is_empty() {
+                return Err("Microphone disconnected".into());
+            }
+            batch.extend(frame);
+            if batch.len() >= conf.sample_rate.0 as usize / 40 {
+                app.emit("samples", (conf.sample_rate.0, &batch))
+                    .map_err(|_| "Audio delivery failed")?;
+                batch.clear();
+            }
+        }
+        return Ok(());
+    }
+    let kws = detector(&dir, &cfg.phrases, cfg.sensitivity)?;
     let s = kws.create_stream();
     let _ = app.emit("armed", ());
     let mut last = std::time::Instant::now();

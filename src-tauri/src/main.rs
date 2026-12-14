@@ -95,12 +95,21 @@ fn save(app: AppHandle, state: State<App>, config: Config, secret: String) -> An
     Ok(())
 }
 #[tauri::command]
-fn arm(app: AppHandle, state: State<App>, enabled: bool) {
+fn arm(app: AppHandle, state: State<App>, enabled: bool, calling: Option<bool>) {
+    #[cfg(feature = "smoke")]
+    if enabled {
+        if calling == Some(true) {
+            return;
+        }
+        app.emit("armed", ()).unwrap();
+        app.emit("wake", ()).unwrap();
+        return;
+    }
     let mut slot = state.listener.lock().unwrap();
     slot.take();
     if enabled && !lock::locked() {
         if let Some(cfg) = state.config.lock().unwrap().clone() {
-            *slot = Some(wake::start(app, cfg));
+            *slot = Some(wake::start(app, cfg, calling.unwrap_or(false)));
         }
     }
 }
@@ -120,6 +129,16 @@ fn display(
     update: String,
     frame: u8,
 ) {
+    #[cfg(feature = "smoke")]
+    {
+        println!("State {text}");
+        if text == "In conversation" {
+            app.exit(0)
+        }
+        if frame == 3 {
+            app.exit(1)
+        }
+    }
     let _ = items.status.set_text(&text);
     let _ = items.call.set_text(if calling {
         "End conversation"
@@ -206,6 +225,11 @@ fn show(app: &AppHandle) {
     }
 }
 fn main() {
+    #[cfg(feature = "smoke")]
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(95));
+        std::process::exit(2);
+    });
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_autostart::Builder::new().build())
@@ -215,6 +239,13 @@ fn main() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let h = app.handle();
+            #[cfg(feature = "smoke")]
+            let cfg = Some(Config {
+                host: std::env::var("HERMES_TEST_HOST").unwrap(),
+                timeout: 30,
+                ..Default::default()
+            });
+            #[cfg(not(feature = "smoke"))]
             let cfg = std::fs::read(path(h))
                 .ok()
                 .and_then(|v| serde_json::from_slice(&v).ok());
