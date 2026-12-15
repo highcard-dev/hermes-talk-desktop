@@ -17,7 +17,7 @@ serde_json = "1"
 sherpa-onnx = "=2.0.4"
 reqwest = {version = "0.12", default-features=false, features= ["json", "blocking"] }
 keyring = {version="3", features= ["apple-native", "windows-native"] }
-cpal = "0.15"
+cpal = "0.18"
 [profile.release]
 strip = true
 lto = "thin"
