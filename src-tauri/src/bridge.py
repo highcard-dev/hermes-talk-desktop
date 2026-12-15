@@ -40,7 +40,7 @@ def main():
             env=dict(os.environ, HERMES_DESKTOP="1", HERMES_DESKTOP_DEV_SERVER=""),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, errors="replace")
-        signal.alarm(60)
+        signal.alarm(150)
         for line in child.stdout:
             match = re.search(r"HERMES_(?:BACKEND|DASHBOARD)_READY port=(\d+)", line)
             if match:
@@ -58,7 +58,7 @@ def main():
                 break
             msg = json.loads(raw)
             route = msg["route"]
-            if route not in ("status", "session", "tool", "runs"):
+            if route not in ("status", "session", "tool", "runs", "memory"):
                 raise ValueError("Unknown route")
             headers = {"X-Hermes-Session-Token": token, "Content-Type": "application/json"}
             if msg.get("talk"):

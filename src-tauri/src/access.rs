@@ -104,7 +104,7 @@ impl Pipe {
         writeln!(self.child.stdin.as_mut().unwrap(), "{msg}").map_err(|_| "SSH disconnected")?;
         let line = self
             .rx
-            .recv_timeout(Duration::from_secs(90))
+            .recv_timeout(Duration::from_secs(215))
             .map_err(|_| "SSH unavailable. Check known hosts, key and Hermes serve support.")?;
         let mut envelope: Value =
             serde_json::from_str(&line).map_err(|_| "Invalid Hermes response")?;
@@ -136,10 +136,18 @@ impl Access {
         secret: Option<String>,
     ) -> Result<Value, String> {
         validate(cfg)?;
-        if !matches!(route, "status" | "session" | "runs" | "tool") {
+        if !matches!(route, "status" | "session" | "runs" | "tool" | "memory") {
             return Err("Unknown route".into());
         }
-        let body = if route == "session" { json!({}) } else { body };
+        let body = if route == "session" {
+            if cfg.options.get("working") == Some(&Value::Bool(false)) {
+                json!({"desktopWorking":false})
+            } else {
+                json!({})
+            }
+        } else {
+            body
+        };
         let raw = match secret.filter(|s| !s.is_empty()) {
             Some(v) => v,
             None => credential(cfg)?,
@@ -182,12 +190,15 @@ impl Access {
         let message = json!({"route":route,"body":body,"talk":talk});
         let mut result = slot.as_mut().unwrap().1.request(message.clone());
         // Recreate a stale tunnel once. Tool calls can have side effects and are never replayed.
-        if reuse && route != "tool" && result.as_ref().is_err_and(|e| e.starts_with("SSH ")) {
+        if reuse
+            && !matches!(route, "tool" | "runs")
+            && result.as_ref().is_err_and(|e| e.starts_with("SSH "))
+        {
             slot.take();
             *slot = Some((id, Pipe::open(cfg)?));
             result = slot.as_mut().unwrap().1.request(message);
         }
-        if result.is_err() {
+        if result.is_err() && route != "memory" {
             slot.take();
         }
         result

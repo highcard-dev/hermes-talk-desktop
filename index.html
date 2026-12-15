@@ -20,6 +20,8 @@
         <button type="button" class="selected" data-tab="connection">
           Connection</button
         ><button type="button" data-tab="audio">Listening</button
+        ><button type="button" data-tab="voice">Voice</button
+        ><button type="button" data-tab="memory">Memory</button
         ><button type="button" data-tab="general">General</button>
       </nav>
       <main>
@@ -104,13 +106,99 @@
               max="600"
               required
           /></label>
-          <label class="check"
-            ><input type="checkbox" id="sound" />Play ready and disconnect
-            tones</label
+        </section>
+        <section id="voice" hidden>
+          <h2>Call behaviour</h2>
+          <label
+            >Greeting<select id="greeting">
+              <option value="silent">Wait for me</option>
+              <option value="hello">Brief hello</option>
+              <option value="contextual">Personal greeting</option>
+            </select></label
           >
+          <label class="check"
+            ><input type="checkbox" id="hangup" />End calls by voice</label
+          >
+          <label class="check"
+            ><input type="checkbox" id="announce" />Announce background
+            results</label
+          >
+          <label
+            >Voice instructions<textarea
+              rows="3"
+              maxlength="2000"
+              id="prompt"
+              placeholder="Use short answers. Check memory for related work."
+            ></textarea>
+          </label>
+          <p>
+            Saved on this computer and sent to Realtime. Leave out passwords and
+            keys.
+          </p>
+          <h2>Call sounds</h2>
+          <label class="check"
+            ><input type="checkbox" id="sound" />Enable call sounds</label
+          >
+          <div class="tones">
+            <label class="check"
+              ><input type="checkbox" id="ack" />Wake detected</label
+            >
+            <label class="check"
+              ><input type="checkbox" id="pulse" />Connecting</label
+            >
+            <label class="check"
+              ><input type="checkbox" id="readytone" />Ready</label
+            >
+            <label class="check"
+              ><input type="checkbox" id="disconnect" />Disconnected</label
+            >
+          </div>
+          <label
+            >Volume<input type="range" min="0" max="100" id="volume"
+          /></label>
+        </section>
+        <section id="memory" hidden>
+          <h2>Call context</h2>
+          <p id="health" role="status">Checking memory…</p>
+          <label class="check"
+            ><input type="checkbox" id="working" />Include working
+            context</label
+          >
+          <label class="check"
+            ><input type="checkbox" id="prefetch" />Prefetch and search
+            Hindsight</label
+          >
+          <label class="check"
+            ><input type="checkbox" id="fallback" />Allow calls if memory is
+            unavailable</label
+          >
+          <label
+            >Refresh interval<select id="interval">
+              <option value="1">1 minute</option>
+              <option value="5">5 minutes</option>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+            </select></label
+          >
+          <label
+            >Approximate context budget<select id="budget">
+              <option value="500">500 tokens</option>
+              <option value="1000">1,000 tokens</option>
+              <option value="2000">2,000 tokens</option>
+            </select></label
+          >
+          <p>
+            Requires the optional desktop companion on your Hermes host. Cached
+            facts go to OpenAI Realtime when a call connects. Standard Talk uses
+            its own identity settings.
+          </p>
         </section>
         <section id="general" hidden>
           <h2>Background activity</h2>
+          <label class="check"
+            ><input type="checkbox" id="warm" />Keep the Hermes connection
+            warm</label
+          >
           <label class="check"
             ><input type="checkbox" id="autostart" />Launch at login</label
           >

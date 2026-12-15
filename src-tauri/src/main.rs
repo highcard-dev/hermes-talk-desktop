@@ -14,6 +14,8 @@ use tauri_plugin_updater::UpdaterExt;
 mod wake;
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Config {
+    #[serde(flatten)]
+    options: std::collections::BTreeMap<String, Value>,
     host: String,
     identity: String,
     port: u16,
@@ -81,6 +83,14 @@ fn save(app: AppHandle, state: State<App>, config: Config, secret: String) -> An
     if !(10..=600).contains(&config.timeout) {
         return Err("Use 10–600 seconds".into());
     }
+    if config
+        .options
+        .get("prompt")
+        .and_then(Value::as_str)
+        .is_some_and(|p| p.chars().count() > 2000)
+    {
+        return Err("Keep voice instructions under 2,000 characters".into());
+    }
     access::store(&config, &secret)?;
     let mgr = app.autolaunch();
     if config.autostart {
@@ -95,6 +105,12 @@ fn save(app: AppHandle, state: State<App>, config: Config, secret: String) -> An
     std::fs::create_dir_all(file.parent().unwrap())
         .and_then(|_| std::fs::write(file, serde_json::to_vec(&config).unwrap()))
         .map_err(|_| "Cannot save settings")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path(&app), std::fs::Permissions::from_mode(0o600))
+            .map_err(|_| "Cannot protect settings")?;
+    }
     *state.config.lock().unwrap() = Some(config);
     Ok(())
 }
@@ -132,16 +148,19 @@ fn arm(app: AppHandle, state: State<App>, enabled: bool, calling: Option<bool>) 
     }
 }
 struct Items {
+    memory: MenuItem<tauri::Wry>,
     status: MenuItem<tauri::Wry>,
     call: MenuItem<tauri::Wry>,
     pause: MenuItem<tauri::Wry>,
     update: MenuItem<tauri::Wry>,
 }
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn display(
     app: AppHandle,
     items: State<Items>,
     text: String,
+    memory: Option<String>,
     calling: bool,
     paused: bool,
     update: String,
@@ -150,12 +169,16 @@ fn display(
     #[cfg(feature = "smoke")]
     {
         println!("State {text}");
-        if text == "Verified audio" {
+        let hangup = std::env::var_os("HERMES_TEST_HANGUP").is_some();
+        if (text == "Verified audio" && !hangup) || (text == "Verified hang-up" && hangup) {
             app.exit(0)
         }
         if frame == 3 {
             app.exit(1)
         }
+    }
+    if let Some(value) = memory {
+        let _ = items.memory.set_text(value);
     }
     let _ = items.status.set_text(&text);
     let _ = items.call.set_text(if calling {
@@ -245,11 +268,13 @@ fn show(app: &AppHandle) {
 fn main() {
     #[cfg(feature = "smoke")]
     std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(95));
+        std::thread::sleep(std::time::Duration::from_secs(235));
         std::process::exit(2);
     });
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+    let builder = tauri::Builder::default();
+    #[cfg(not(feature = "smoke"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
+    builder
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(App::default())
@@ -272,9 +297,16 @@ fn main() {
             }
             *h.state::<App>().config.lock().unwrap() = cfg;
             let item = |id: &str, title: &str| {
-                MenuItem::with_id(h, id, title, id != "status", None::<&str>)
+                MenuItem::with_id(
+                    h,
+                    id,
+                    title,
+                    !matches!(id, "status" | "memory"),
+                    None::<&str>,
+                )
             };
             let items = Items {
+                memory: item("memory", "Memory · checking")?,
                 status: item("status", "Hermes Talk")?,
                 call: item("call", "Start conversation")?,
                 pause: item("pause", "Pause listening")?,
@@ -284,6 +316,7 @@ fn main() {
                 h,
                 &[
                     &items.status,
+                    &items.memory,
                     &items.call,
                     &items.pause,
                     &item("settings", "Settings…")?,

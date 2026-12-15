@@ -36,6 +36,10 @@ jobs:
           key: verify-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
       - run: npm ci && npm audit --audit-level=high
       - run: npm run build && npm test
+      - run: python3 -m unittest discover -s server
+        if: runner.os == 'macOS'
+      - run: python -m unittest discover -s server
+        if: runner.os == 'Windows'
       - run: bash scripts/model.sh
       - working-directory: src-tauri
         run: |

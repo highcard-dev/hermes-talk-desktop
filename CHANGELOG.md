@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Add wake acknowledgement, connecting pulses, configurable greetings, voice instructions and spoken hang-up.
+- Warm the SSH connection, announce background work and show memory health in the tray.
+- Add an optional Hermes Talk integration for in-memory Hindsight prefetch, direct recall and working context.
+
 ## 0.1.1
 
 - Serve the settings icon as a short, non-draggable icon.svg asset.

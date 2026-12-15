@@ -84,10 +84,19 @@ test("tray and wake lifecycle with synthetic microphone", async (t) => {
         if (cmd === "arm" && args.enabled && !args.calling)
           window.signal("armed");
         if (cmd === "request") {
+          if (!live && args.route === "memory")
+            return { state: "ready", text: "cached context", age: 42, ms: 100 };
+          if (!live && args.route === "runs")
+            return { runs: window.testRuns ?? [] };
           if (args.route === "session") return window.session();
           if (args.route === "tool") {
             window.tools = (window.tools || 0) + 1;
-            return { output: "ok" };
+            return {
+              output:
+                args.body.name === "delegate_task"
+                  ? "WORK_STARTED #15 kind=agent (task)"
+                  : "ok",
+            };
           }
           return { configured: true, version: "0.22.0", voiceMode: "native" };
         }
@@ -96,7 +105,14 @@ test("tray and wake lifecycle with synthetic microphone", async (t) => {
     if (!live) {
       window.RTCPeerConnection = class {
         createDataChannel() {
-          return (window.wire = { readyState: "open", close() {}, send() {} });
+          return (window.wire = {
+            readyState: "open",
+            close() {},
+            sent: [],
+            send(msg) {
+              this.sent.push(JSON.parse(msg));
+            },
+          });
         }
         addTrack(t) {
           window.track = t;
@@ -107,6 +123,16 @@ test("tray and wake lifecycle with synthetic microphone", async (t) => {
         setLocalDescription() {}
         setRemoteDescription() {
           window.wire.onopen();
+          window.emitVoice = (e) =>
+            window.wire.onmessage({ data: JSON.stringify(e) });
+          window.emitVoice({
+            type: "session.created",
+            session: {
+              instructions: "original",
+              tools: [{ name: "search_memory", type: "function" }],
+            },
+          });
+          window.emitVoice({ type: "session.updated" });
         }
         close() {}
       };
@@ -133,6 +159,11 @@ test("tray and wake lifecycle with synthetic microphone", async (t) => {
   );
   if (process.env.SCREENSHOT)
     await page.screenshot({ path: process.env.SCREENSHOT });
+  if (!live) {
+    await page.click('[data-tab="voice"]');
+    await page.fill("#prompt", "Custom guidance");
+    await page.click('[data-tab="connection"]');
+  }
   await page.click("#save");
   const state = (text) =>
     page.waitForFunction((t) => window.display?.text === t, text, {
@@ -181,6 +212,77 @@ test("tray and wake lifecycle with synthetic microphone", async (t) => {
       window.wire.onmessage({ data: JSON.stringify(event) });
     });
     assert.equal(await page.evaluate(() => window.tools), 1);
+    const sent = await page.evaluate(() => window.wire.sent);
+    assert.ok(sent[0].session.instructions.includes("original"));
+    assert.ok(sent[0].session.instructions.includes("Custom guidance"));
+    assert.deepEqual(
+      sent[0].session.tools.map((x) => x.name),
+      ["search_memory", "end_call", "recall_memory"],
+    );
+    assert.ok(JSON.stringify(sent[1]).includes("cached context"));
+    await page.evaluate(() => {
+      window.testRuns = [
+        { runId: 15, status: "running", approvalPending: true },
+        { runId: 99, status: "done", output: "unrelated" },
+      ];
+      window.emitVoice({
+        type: "response.done",
+        response: {
+          status: "completed",
+          output: [
+            {
+              type: "function_call",
+              name: "delegate_task",
+              arguments: "{}",
+              call_id: "2",
+            },
+          ],
+        },
+      });
+    });
+    const quiet = () =>
+      page.evaluate(() =>
+        window.emitVoice({
+          type: "response.done",
+          response: { status: "completed", output: [] },
+        }),
+      );
+    await quiet();
+    await page.waitForFunction(
+      () => JSON.stringify(window.wire.sent).includes("needs approval"),
+      null,
+      { timeout: 8000 },
+    );
+    await page.evaluate(() => {
+      window.testRuns[0] = {
+        runId: 15,
+        status: "done",
+        output: "job_complete",
+      };
+      window.emitVoice({ type: "input_audio_buffer.speech_started" });
+    });
+    await quiet();
+    await page.waitForTimeout(1700);
+    assert.equal(
+      await page.evaluate(() =>
+        JSON.stringify(window.wire.sent).includes("job_complete"),
+      ),
+      false,
+    );
+    await page.evaluate(() =>
+      window.emitVoice({ type: "input_audio_buffer.speech_stopped" }),
+    );
+    await page.waitForFunction(
+      () => JSON.stringify(window.wire.sent).includes("job_complete"),
+      null,
+      { timeout: 8000 },
+    );
+    assert.equal(
+      await page.evaluate(() =>
+        JSON.stringify(window.wire.sent).includes("unrelated"),
+      ),
+      false,
+    );
   }
   await action("pause");
   await state("Muted");
@@ -222,6 +324,37 @@ test("tray and wake lifecycle with synthetic microphone", async (t) => {
       false,
     );
     assert.equal(sessions, 2);
+    await action("call");
+    await state("In conversation");
+    await page.evaluate(() => {
+      window.emitVoice({
+        type: "response.done",
+        response: {
+          status: "completed",
+          output: [
+            {
+              type: "function_call",
+              name: "end_call",
+              arguments: "{}",
+              call_id: "3",
+            },
+          ],
+        },
+      });
+      window.emitVoice({ type: "output_audio_buffer.started" });
+      window.emitVoice({
+        type: "response.done",
+        response: { status: "completed", output: [] },
+      });
+    });
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.capture), true);
+    await page.evaluate(() =>
+      window.emitVoice({ type: "output_audio_buffer.stopped" }),
+    );
+    await state("Listening");
+    assert.equal(await page.evaluate(() => window.capture), false);
+    assert.equal(await page.evaluate(() => window.tools), 2);
   }
   assert.deepEqual(errors, []);
 });

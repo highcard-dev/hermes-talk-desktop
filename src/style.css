@@ -155,3 +155,32 @@ footer {
 #notice {
   overflow-wrap: anywhere;
 }
+nav {
+  gap: 0;
+  justify-content: space-between;
+  padding: 0 20px;
+  overflow-x: auto;
+}
+nav button {
+  padding: 12px 4px;
+  font-size: 13px;
+}
+.tones {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+#health {
+  padding: 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  color: var(--accent);
+}
+@media (max-width: 415px) {
+  nav {
+    gap: 10px;
+    padding: 0 8px;
+  }
+  nav button {
+    font-size: 12px;
+  }
+}

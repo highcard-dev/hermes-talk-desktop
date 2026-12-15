@@ -1,3 +1,4 @@
+import { health, memory, type Snapshot } from "./memory";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -5,6 +6,22 @@ import { Call, request, type Config } from "./call";
 const el = (id: string) => document.getElementById(id) as HTMLInputElement;
 const notice = (message: string) => (el("notice").textContent = message);
 const defaults: Config = {
+  warm: true,
+  ack: true,
+  pulse: true,
+  readytone: true,
+  disconnect: true,
+  volume: 65,
+  hangup: true,
+  announce: true,
+  greeting: "silent",
+  prompt: "",
+  working: true,
+  prefetch: true,
+  interval: 5,
+  budget: 1000,
+  fallback: true,
+
   host: "",
   port: 0,
   identity: "",
@@ -25,6 +42,44 @@ let cfg: Config | undefined,
   update = "",
   installing = false,
   frame = 0;
+let memoryLabel = "Memory · idle",
+  warming = false;
+function report(s: Snapshot) {
+  memoryLabel = health(s);
+  render();
+}
+async function refresh() {
+  if (
+    !cfg ||
+    call ||
+    locked ||
+    paused ||
+    !cfg.warm ||
+    warming ||
+    installing ||
+    Call.smoke
+  )
+    return;
+  const active = cfg;
+  warming = true;
+  try {
+    const status = await request<{ agentLoop?: string; configured: boolean }>(
+      "status",
+    );
+    if (active !== cfg || call || locked || paused) return;
+    const snap = await memory(active, "health");
+    if (active !== cfg || call) return;
+    report(snap);
+    if (!status.configured || status.agentLoop === "none") {
+      memoryLabel = "Agent unavailable · " + memoryLabel;
+      render();
+    }
+  } catch {
+    if (!call) report({ state: "offline" });
+  } finally {
+    warming = false;
+  }
+}
 function render() {
   const text = locked
     ? "Locked"
@@ -41,12 +96,14 @@ function render() {
           : error ||
             (!cfg ? "Setup required" : armed ? "Listening" : "Starting…");
   el("state").textContent = text;
+  el("health").textContent = memoryLabel;
   el("call").textContent = call ? "Hang up" : "Start call";
   el("call").disabled = !cfg || locked || installing;
   el("save").disabled = el("test").disabled = !!call || installing;
   el("update").textContent = update || "Check for updates";
   void invoke("display", {
     text,
+    memory: memoryLabel,
     calling: !!call,
     paused: call?.muted ?? paused,
     update,
@@ -74,7 +131,7 @@ function arm(delay = 0) {
 function end(reason = "") {
   const old = call;
   call = undefined;
-  old?.stop();
+  old?.stop(!!reason);
   void invoke("arm", { enabled: false });
   error = reason;
   if (reason) notice(reason);
@@ -83,9 +140,15 @@ function end(reason = "") {
 async function start() {
   if (call || locked || !cfg || installing) return;
   error = "";
-  const active: Call = (call = new Call(cfg, render, (msg) => {
-    if (call === active) end(msg);
-  }));
+  const active: Call = (call = new Call(
+    cfg,
+    render,
+    (msg) => {
+      if (call === active) end(msg);
+    },
+    report,
+  ));
+  active.acknowledge();
   arm();
   try {
     await invoke("arm", { enabled: false });
@@ -142,6 +205,7 @@ function action(id: string) {
     else {
       paused = !paused;
       arm();
+      void refresh();
     }
   }
   if (id === "update") void check(true);
@@ -218,6 +282,8 @@ form.onsubmit = async (event) => {
     const { config, secret } = read();
     await invoke("save", { config, secret });
     cfg = config;
+    memoryLabel = "Memory · idle";
+    void refresh();
     el("session").value = el("talk").value = "";
     error = "";
     notice("Saved");
@@ -234,6 +300,7 @@ async function boot() {
   await listen<boolean>("lock", (e) => {
     locked = e.payload;
     end();
+    if (!locked) void refresh();
   });
   await listen("wake", () => {
     if (!paused && armed) void start();
@@ -264,12 +331,13 @@ async function boot() {
     locked: boolean;
   }>("init");
   Call.smoke = !!initial.smoke;
-  cfg = initial.config;
+  cfg = initial.config ? { ...defaults, ...initial.config } : undefined;
   locked = initial.locked;
   const values = cfg ?? defaults;
   for (const name of new Set([...initial.devices, values.mic]))
     if (name) el("mic").append(new Option(name, name));
-  for (const [k, v] of Object.entries(values)) {
+  for (const k of Object.keys(defaults) as (keyof Config)[]) {
+    const v = values[k];
     if (typeof v === "boolean") el(k).checked = v;
     else el(k).value = String(v || (k === "port" ? "" : v));
   }
@@ -280,6 +348,8 @@ async function boot() {
   setInterval(() => {
     if (call && !call.ready) render();
   }, 400);
+  void refresh();
+  setInterval(() => void refresh(), 60000);
   void check();
   setInterval(() => void check(), 86400000);
 }
