@@ -75,7 +75,14 @@ test("tray and wake lifecycle with synthetic microphone", async (t) => {
         }
         if (cmd === "init") return { devices: [], locked: false };
         if (cmd === "display") window.display = args;
-        if (cmd === "arm" && args.enabled && !args.calling) window.signal("armed");
+        if (cmd === "upgrade") {
+          if (args.install) window.installs = (window.installs || 0) + 1;
+          return "99.0.0";
+        }
+        if (cmd === "arm") window.capture = args.enabled && !!args.calling;
+
+        if (cmd === "arm" && args.enabled && !args.calling)
+          window.signal("armed");
         if (cmd === "request") {
           if (args.route === "session") return window.session();
           if (args.route === "tool") {
@@ -143,6 +150,10 @@ test("tray and wake lifecycle with synthetic microphone", async (t) => {
     throw e;
   }
   assert.equal(sessions, 1);
+  assert.equal(await page.evaluate(() => window.capture), true);
+  await action("update");
+  assert.equal(await page.evaluate(() => window.installs ?? 0), 0);
+
   if (!live) {
     await page.evaluate(() => {
       const event = {
@@ -166,6 +177,8 @@ test("tray and wake lifecycle with synthetic microphone", async (t) => {
   }
   await action("pause");
   await state("Muted");
+  assert.equal(await page.evaluate(() => window.capture), false);
+
   await action("call");
   await state("Listening");
   if (!live)
@@ -174,5 +187,34 @@ test("tray and wake lifecycle with synthetic microphone", async (t) => {
   await state("Locked");
   await page.evaluate(() => window.signal("lock", false));
   await state("Listening");
+  await action("update");
+  await page.waitForFunction(() => window.installs === 1);
+  await state("Listening");
+  if (!live) {
+    await action("call");
+    await state("In conversation");
+    await page.evaluate(() => {
+      window.wire.onmessage({
+        data: JSON.stringify({
+          type: "conversation.item.input_audio_transcription.completed",
+          transcript: "private-mark",
+        }),
+      });
+      const now = Date.now();
+      Date.now = () => now + 31000;
+    });
+    await state("Listening");
+    assert.equal(
+      await page.evaluate(() =>
+        JSON.stringify([
+          localStorage,
+          sessionStorage,
+          document.body.innerText,
+        ]).includes("private-mark"),
+      ),
+      false,
+    );
+    assert.equal(sessions, 2);
+  }
   assert.deepEqual(errors, []);
 });

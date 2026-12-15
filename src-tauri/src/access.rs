@@ -108,6 +108,9 @@ impl Pipe {
             .map_err(|_| "SSH unavailable. Check known hosts, key and Hermes serve support.")?;
         let mut envelope: Value =
             serde_json::from_str(&line).map_err(|_| "Invalid Hermes response")?;
+        if envelope["expired"] == true {
+            return Err("SSH session expired".into());
+        }
         if let Some(code) = envelope["error"].as_u64() {
             return Err(problem(code));
         }
@@ -170,23 +173,67 @@ impl Access {
         }
         let id = serde_json::to_string(cfg).unwrap();
         let mut slot = self.0.lock().unwrap();
-        if slot.as_ref().is_none_or(|(k, _)| *k != id) {
-            *slot = Some((id, Pipe::open(cfg)?));
-        }
-        let r = slot
+        let reuse = slot
             .as_mut()
-            .unwrap()
-            .1
-            .request(json!({"route":route,"body":body,"talk":talk}));
-        if r.is_err() {
+            .is_some_and(|(key, pipe)| *key == id && matches!(pipe.child.try_wait(), Ok(None)));
+        if !reuse {
+            *slot = Some((id.clone(), Pipe::open(cfg)?));
+        }
+        let message = json!({"route":route,"body":body,"talk":talk});
+        let mut result = slot.as_mut().unwrap().1.request(message.clone());
+        // Recreate a stale tunnel once. Tool calls can have side effects and are never replayed.
+        if reuse && route != "tool" && result.as_ref().is_err_and(|e| e.starts_with("SSH ")) {
+            slot.take();
+            *slot = Some((id, Pipe::open(cfg)?));
+            result = slot.as_mut().unwrap().1.request(message);
+        }
+        if result.is_err() {
             slot.take();
         }
-        r
+        result
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn loopback_session_is_authenticated_and_unbound() {
+        use std::{io::Read, net::TcpListener};
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let cfg = Config {
+            port: server.local_addr().unwrap().port(),
+            ..Default::default()
+        };
+        let task = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            let mut reader = BufReader::new(&socket);
+            let mut headers = String::new();
+            while !headers.ends_with("\r\n\r\n") {
+                assert_ne!(reader.read_line(&mut headers).unwrap(), 0);
+            }
+            assert!(headers.starts_with("POST /api/plugins/hermes-talk/session "));
+            assert!(headers
+                .to_ascii_lowercase()
+                .contains("x-hermes-session-token: session"));
+            assert!(headers.to_ascii_lowercase().contains("x-talk-token: talk"));
+            let mut body = [0; 2];
+            reader.read_exact(&mut body).unwrap();
+            assert_eq!(body, *b"{}");
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                .unwrap();
+        });
+        let result = Access::default()
+            .request(
+                &cfg,
+                "session",
+                json!({"task":"unexpected"}),
+                Some("session\ntalk".into()),
+            )
+            .unwrap();
+        assert_eq!(result, json!({}));
+        task.join().unwrap();
+    }
     #[test]
     fn rejects_options() {
         for host in ["-V", "a b", "a\n", "alias;bad", "u@h|x"] {

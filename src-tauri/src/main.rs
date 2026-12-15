@@ -40,7 +40,7 @@ fn path(app: &AppHandle) -> std::path::PathBuf {
 }
 #[tauri::command]
 fn init(state: State<App>) -> Value {
-    json!({"config":*state.config.lock().unwrap(),"devices":wake::devices(),"locked":lock::locked()})
+    json!({"smoke":cfg!(feature="smoke"),"config":*state.config.lock().unwrap(),"devices":wake::devices(),"locked":lock::locked()})
 }
 #[tauri::command]
 async fn request(
@@ -62,6 +62,10 @@ async fn request(
                 .clone()
                 .ok_or("Configure Hermes first")?
         };
+        #[cfg(feature = "smoke")]
+        if route == "tool" {
+            return Err("Disabled in audio tests".into());
+        }
         state.access.request(&cfg, &route, body, secret)
     })
     .await
@@ -99,6 +103,20 @@ fn arm(app: AppHandle, state: State<App>, enabled: bool, calling: Option<bool>) 
     #[cfg(feature = "smoke")]
     if enabled {
         if calling == Some(true) {
+            std::thread::spawn(move || {
+                let path = std::env::var("HERMES_TEST_AUDIO").unwrap();
+                let wav = sherpa_onnx::Wave::read(&path).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(700));
+                for samples in wav.samples().chunks(480) {
+                    app.emit("samples", (wav.sample_rate(), samples)).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                }
+            });
+            return;
+        }
+        static ATTEMPTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if ATTEMPTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            app.exit(3);
             return;
         }
         app.emit("armed", ()).unwrap();
@@ -132,7 +150,7 @@ fn display(
     #[cfg(feature = "smoke")]
     {
         println!("State {text}");
-        if text == "In conversation" {
+        if text == "Verified audio" {
             app.exit(0)
         }
         if frame == 3 {

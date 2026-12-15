@@ -1,4 +1,5 @@
 """Remote SSH stdio adapter. Only Talk requests cross this pipe."""
+import collections
 import json
 import os
 from pathlib import Path
@@ -8,12 +9,18 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import urllib.request
 import urllib.error
 
 
 def emit(value):
     print(json.dumps(value, separators=(",", ":")), flush=True)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
 
 
 def main():
@@ -41,12 +48,14 @@ def main():
         else:
             raise RuntimeError("Hermes failed to start")
         signal.alarm(0)
-        import threading
-        threading.Thread(target=lambda: [None for _ in iter(child.stdout.readline, "") if False],
-                         daemon=True).start()
+        # Drain server output without retaining log lines or blocking the child.
+        threading.Thread(target=collections.deque, args=(child.stdout, 0), daemon=True).start()
         base = "http://127.0.0.1:" + match[1] + "/api/plugins/hermes-talk/"
-        http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        http = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         for raw in sys.stdin:
+            if child.poll() is not None:
+                emit({"expired": True})
+                break
             msg = json.loads(raw)
             route = msg["route"]
             if route not in ("status", "session", "tool", "runs"):

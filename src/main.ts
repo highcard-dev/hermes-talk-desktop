@@ -258,10 +258,12 @@ async function boot() {
     }
   });
   const initial = await invoke<{
+    smoke?: boolean;
     config?: Config;
     devices: string[];
     locked: boolean;
   }>("init");
+  Call.smoke = !!initial.smoke;
   cfg = initial.config;
   locked = initial.locked;
   const values = cfg ?? defaults;

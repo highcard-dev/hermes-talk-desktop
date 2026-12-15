@@ -38,6 +38,7 @@ export function tone(up: boolean) {
   }
 }
 export class Call {
+  static smoke = false;
   private peer?: RTCPeerConnection;
   private media?: MediaStream;
   private speaker = new Audio();
@@ -111,6 +112,7 @@ export class Call {
   private event(raw: string) {
     if (this.closed) return;
     const e = JSON.parse(raw);
+
     switch (e.type) {
       case "input_audio_buffer.speech_started":
         this.speaking = true;
@@ -181,6 +183,7 @@ export class Call {
     this.speaker.autoplay = true;
     peer.ontrack = ({ track }) => {
       this.speaker.srcObject = new MediaStream([track]);
+      if (Call.smoke) this.speaker.muted = true;
       void this.speaker.play().catch(() => {
         if (!this.closed) this.end("Speaker playback blocked");
       });
@@ -194,6 +197,12 @@ export class Call {
     };
     this.ctx = new AudioContext();
     this.destination = this.ctx.createMediaStreamDestination();
+    // Keep outgoing WebRTC packets flowing during brief capture gaps. WebKit
+    // otherwise stops sending, so remote speech detection never sees silence.
+    const silence = this.ctx.createConstantSource();
+    silence.offset.value = 0;
+    silence.connect(this.destination);
+    silence.start();
     void this.ctx.resume();
     const stream = this.destination.stream;
     this.media = stream;
@@ -215,6 +224,27 @@ export class Call {
       this.last = Date.now();
       if (this.cfg.sound) tone(true);
       this.mute(this.muted);
+      if (Call.smoke) {
+        const verify = setInterval(async () => {
+          if (this.closed) {
+            clearInterval(verify);
+            return;
+          }
+          const stats = await peer.getStats();
+          stats.forEach((s) => {
+            if (s.type === "inbound-rtp" && s.totalAudioEnergy > 0.0001) {
+              clearInterval(verify);
+              void invoke("display", {
+                text: "Verified audio",
+                calling: true,
+                paused: false,
+                update: "",
+                frame: 1,
+              });
+            }
+          });
+        }, 500);
+      }
     };
     this.stage = "Negotiating audio…";
     const offer = await peer.createOffer();

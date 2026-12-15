@@ -2,11 +2,21 @@
 
 Hands-free [Hermes Talk](https://github.com/TheSmokeDev/hermes-talk) for macOS and Windows. A menu bar or system tray companion with local wake detection. Independent community project.
 
-**Preview in development.** Use a trusted machine and SSH account. Anyone within microphone range can start a call and ask Hermes to use its tools.
+[Download from GitHub Releases](https://github.com/highcard-dev/hermes-talk-desktop/releases) · [Privacy](PRIVACY.md) · [Security](SECURITY.md)
+
+| System | Download | Installation |
+| --- | --- | --- |
+| Windows x64 | `windows-x86_64.exe` | Run the per-user installer. |
+| Mac with Apple Silicon | `darwin-aarch64.dmg` | Drag the app into Applications. |
+| Mac with Intel | `darwin-x86_64.dmg` | Drag the app into Applications. |
+
+Use macOS 14+ or Windows 10/11 with WebView2. Preview builds lack OS publisher certificates and may trigger warnings. The updater verifies signed packages separately. It checks GitHub daily and waits for you to choose **Install** from the tray. It never interrupts an active call.
+
+**Before listening.** Use a trusted machine and SSH account. Anyone within microphone range can start a call and ask Hermes to use its tools.
 
 ## Build from source
 
-Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), stable Rust, Node 24, Python 3 and Bash. On Windows use Git Bash and the MSVC Rust toolchain.
+Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), stable Rust, Node 24, Python 3, Chrome for tests and Bash. On Windows use Git Bash and the MSVC Rust toolchain.
 
 ```sh
 npm ci
@@ -32,9 +42,13 @@ The build downloads the pinned English [sherpa-onnx keyword model](https://githu
 
 **Troubleshooting.** For SSH errors test `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes YOUR_ALIAS hostname`. On macOS, check System Settings → Privacy & Security → Microphone. On Windows, check Privacy & security → Microphone → Let desktop apps access your microphone. If the device changes, select System default and save again. A connected status checks Hermes configuration only. A complete call also needs access to OpenAI Realtime and working WebRTC networking.
 
+**Recognition.** Short names have acoustic neighbors. “Hello Drew” or “Hello Lucas” may activate the assistant. Try a more distinctive phrase or lower sensitivity in noisy rooms. Headphones are recommended to prevent speaker feedback. This app does not verify who is speaking.
+
 ## Development
 
 - `bash scripts/wake-test.sh` exercises seven locally synthesized samples on macOS.
 - `npm test` runs the built frontend in Chrome with a synthetic mic and mocked IPC. Set `HERMES_TEST_HOST` only for intentional live tests. These create real voice sessions with the host's provider and may incur costs.
 - From src-tauri, `HERMES_TEST_HOST=alias cargo test access::tests::live -- --ignored` tests the SSH bridge and session mint.
 - `npm run tauri build -- --no-bundle` builds locally without publishing.
+- On Mac, `HERMES_TEST_HOST=alias bash scripts/live-mac.sh` exercises the native webview against a real SSH host. This build injects synthetic input in place of the microphone, mutes playback, blocks tool requests and checks incoming WebRTC audio energy. Quit the normal app first.
+- `node scripts/verify.mjs path/to/installer.exe` verifies the adjacent updater signature and tests rejection of a modified copy in memory.

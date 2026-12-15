@@ -72,8 +72,11 @@ pub fn detector(dir: &Path, phrases: &str, sensitivity: u8) -> Result<KeywordSpo
         phrases,
         &std::fs::read_to_string(dir.join("tokens.txt")).map_err(|_| "Missing wake model")?,
     )?);
-    cfg.keywords_threshold = 0.11 - 0.001 * f32::from(sensitivity.min(100));
-    cfg.keywords_score = 3.0;
+    // Keep the default threshold near 0.03 and give the lower half of
+    // the slider a wide range for rejecting similar sounding names.
+    cfg.keywords_threshold = 0.03 * 10_f32.powf((50.0 - f32::from(sensitivity.min(100))) / 50.0);
+    cfg.num_trailing_blanks = 3;
+    cfg.keywords_score = 3.5;
     KeywordSpotter::create(&cfg).ok_or("Wake model failed".into())
 }
 pub fn devices() -> Vec<String> {

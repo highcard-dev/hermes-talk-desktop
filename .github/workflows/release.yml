@@ -12,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-26
             target: aarch64-apple-darwin
             key: darwin-aarch64
-          - os: macos-15
+          - os: macos-26
             target: x86_64-apple-darwin
             key: darwin-x86_64
           - os: windows-2025
@@ -61,6 +61,7 @@ jobs:
               export APPLE_SIGNING_IDENTITY=-
             fi
           fi
+          if [[ "$RUNNER_OS" == "macOS" ]]; then export MACOSX_DEPLOYMENT_TARGET=14.0; fi
           npx tauri build --ci --target ${{ matrix.target }} --bundles "$bundles"
           node scripts/collect.mjs ${{ matrix.target }} ${{ matrix.key }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -82,6 +83,7 @@ jobs:
           path: release
           merge-multiple: true
       - run: |
+          node scripts/verify.mjs release/*.exe release/*.tar.gz
           node scripts/manifest.mjs
           (cd release && sha256sum * > ../SHA256SUMS)
           flags=()
