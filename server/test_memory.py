@@ -43,6 +43,21 @@ class Tests(unittest.TestCase):
             worker.join(1)
             self.assertEqual(c.snapshot, {})
 
+    def test_background_read_and_direct_search(self):
+        with patch.object(m.urllib.request, "build_opener") as make:
+            client = make.return_value
+            response = client.open.return_value.__enter__.return_value
+            response.read.return_value = b'{"items":[{"text":"new fact"},{"text":"password private"}]}'
+            self.assertEqual(m.fetch("http://localhost", "test", "example", None, 20), ["new fact"])
+            req = client.open.call_args.args[0]
+            self.assertEqual(req.get_method(), "GET")
+            self.assertTrue(req.full_url.endswith("/memories/list?limit=8"))
+            response.read.return_value = b'{"results":[{"text":"specific fact"}]}'
+            self.assertEqual(m.fetch("http://localhost", "test", "example", "topic", 32), ["specific fact"])
+            req = client.open.call_args.args[0]
+            self.assertEqual(req.get_method(), "POST")
+            self.assertTrue(req.full_url.endswith("/memories/recall"))
+
     def test_endpoint(self):
         with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,HERMES_HOME=d):
             path = Path(d)/"hindsight"

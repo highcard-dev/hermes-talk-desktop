@@ -34,12 +34,20 @@ def fetch(url, key, bank, query, timeout):
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = "Bearer " + key
-    req = urllib.request.Request(
-        f"{url}/v1/default/banks/{urllib.parse.quote(bank)}/memories/recall",
-        json.dumps(dict(query=query, budget="low", max_tokens=512)).encode(), headers)
+    base = f"{url}/v1/default/banks/{urllib.parse.quote(bank)}/memories"
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    if query is None:
+        # The list endpoint returns recent facts in descending order. Ranking a
+        # generic prompt on every heartbeat can saturate a shared CPU backend.
+        req = urllib.request.Request(base + "/list?limit=8", headers=headers)
+        field = "items"
+    else:
+        req = urllib.request.Request(
+            base + "/recall",
+            json.dumps(dict(query=query, budget="low", max_tokens=512)).encode(), headers)
+        field = "results"
     with client.open(req, timeout=timeout) as response:
-        rows = json.loads(response.read(1_000_000))["results"]
+        rows = json.loads(response.read(1_000_000))[field]
     # Extract facts only. Never copy raw session logs, source documents or metadata.
     facts = []
     for row in rows:
@@ -87,7 +95,7 @@ class Cache:
             try:
                 def read(bank):
                     facts = fetch(url, key, bank, query, timeout)
-                    if timeout > 60:
+                    if query is None:
                         # Expose useful results while the other banks are still busy.
                         with self.lock:
                             self.snapshot[bank] = facts
@@ -106,8 +114,7 @@ class Cache:
     def refresh(self):
         started = time.monotonic()
         try:
-            result, count = self.lookup(
-                "Current projects, latest decisions, open work, operator preferences and recent changes", 105)
+            result, count = self.lookup(None, 20)
         except Exception:
             result, count = {}, 0
         now = time.monotonic()
