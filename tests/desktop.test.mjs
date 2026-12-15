@@ -119,6 +119,13 @@ test("tray and wake lifecycle with synthetic microphone", async (t) => {
   }, !!live);
   await page.goto(server.resolvedUrls.local[0]);
   await page.waitForFunction(() => window.display?.text === "Setup required");
+  await page.waitForFunction(
+    () => document.querySelector("header img")?.naturalWidth > 0,
+  );
+  assert.equal(
+    await page.locator("header img").evaluate((el) => new URL(el.src).pathname),
+    "/icon.svg",
+  );
   await page.fill("#host", "test-host");
   await page.click("#test");
   await page.waitForFunction(() =>

@@ -27,3 +27,9 @@ test("no startup window or remote scripts", () => {
   assert.equal(config.app.windows[0].skipTaskbar, true);
   assert.match(config.app.security.csp, /default-src 'self';/);
 });
+test("settings use a short SVG path without an inline data URL", () => {
+  const html = read("dist/index.html", "utf8");
+  assert.doesNotMatch(html, /data:image\/svg/i);
+  assert.match(html, /<img[^>]*draggable="false"[^>]*src="\/icon.svg"/);
+  assert.deepEqual(read("dist/icon.svg"), read("public/icon.svg"));
+});

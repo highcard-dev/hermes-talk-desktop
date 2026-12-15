@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Serve the settings icon as a short, non-draggable icon.svg asset.
+- Test the Windows installer, native startup and removal before publishing.
+
 ## 0.1.0
 
 - Keep WebRTC audio flowing across capture gaps and verify a spoken response in an opt-in Mac smoke test.
